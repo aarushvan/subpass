@@ -1,0 +1,43 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify and package the tagged version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          test "$TAG" = "v$(node -p 'require("./package.json").version')"
+          npm test
+          mkdir dist
+          npm pack --ignore-scripts --pack-destination dist
+          cd dist
+          sha256sum "subpass-${TAG#v}.tgz" > SHA256SUMS
+      - name: Publish the npm tarball to GitHub Releases
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          package="subpass-${TAG#v}.tgz"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$package" SHA256SUMS --clobber
+          else
+            gh release create "$TAG" --verify-tag --generate-notes "$package" SHA256SUMS
+          fi

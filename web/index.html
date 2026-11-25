@@ -1,0 +1,506 @@
+<!doctype html>
+<html lang="en" data-subpass-mode="static">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Subpass | Shader studio</title>
+<style>
+:root {
+  color: #0d120f; background: #f8f8f8; font: 14px/1.5 system-ui, sans-serif;
+  --ink: #0d120f; --paper: #f8f8f8; --line: #dce2dc; --green: #1f6b3a;
+  --muted: #526359; --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+button, select, input { font: inherit; }
+button, select { cursor: pointer; }
+button:focus-visible, select:focus-visible, input:focus-visible, .code:focus-within {
+  outline: 2px solid #4c9865; outline-offset: 2px;
+}
+[hidden] { display: none !important; }
+.shell { max-width: 1500px; padding: 0 clamp(18px, 4vw, 70px); margin: auto; }
+.top { border-bottom: 1px solid var(--line); }
+.top .shell {
+  min-height: 61px; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+}
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 740; letter-spacing: -.03em; }
+.mark {
+  width: 23px; height: 23px; display: grid; place-items: center;
+  border-radius: 5px; background: var(--ink); color: #a9ebba;
+  font: 700 13px var(--mono);
+}
+.version { font: 11px var(--mono); color: var(--muted); padding-left: 4px; }
+.connection { display: flex; align-items: center; gap: 7px; font: 11px var(--mono); color: var(--muted); }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: #869286; flex: none; }
+.connection[data-live="true"] .dot { background: var(--green); box-shadow: 0 0 0 3px #e0eee4; }
+main { padding-top: 30px; padding-bottom: 40px; }
+.mast {
+  display: flex; align-items: flex-end; justify-content: space-between;
+  gap: 20px; margin-bottom: 20px; flex-wrap: wrap;
+}
+h1 { font-size: clamp(2.15rem, 4vw, 3.55rem); font-weight: 660; letter-spacing: -.073em; line-height: 1; margin: 0 0 8px; }
+.subtitle { color: var(--muted); margin: 0; }
+.source { display: flex; gap: 8px; align-items: center; }
+.source label, .metric { color: var(--muted); font: 11px var(--mono); }
+select, .button {
+  height: 34px; border-radius: 6px; border: 1px solid #cdd8cf;
+  background: white; color: var(--ink); padding: 0 10px; white-space: nowrap;
+}
+select { max-width: min(240px, 65vw); font-family: var(--mono); font-size: 12px; }
+.button:hover { background: #eaf4ed; }
+.button.primary { color: white; background: var(--green); border-color: var(--green); }
+.button.primary:hover { background: #15572d; }
+.workspace { display: grid; grid-template-columns: 1.15fr 1fr; gap: 14px; }
+.panel { min-width: 0; border: 1px solid var(--line); background: white; border-radius: 10px; overflow: clip; }
+.panelbar {
+  display: flex; justify-content: space-between; align-items: center;
+  min-height: 49px; padding: 8px 13px; gap: 8px;
+}
+.panelbar h2 { margin: 0; font-size: 13px; font-weight: 680; letter-spacing: -.01em; }
+.player { display: flex; gap: 5px; }
+.player .button, #compile { height: 29px; font-size: 11px; }
+.stage, .code { height: clamp(335px, 51vh, 545px); }
+.stage { position: relative; background: #0d120f; }
+canvas { display: block; width: 100%; height: 100%; }
+.stage-label {
+  position: absolute; left: 13px; bottom: 13px; color: #d9f0df; background: #0d120fdb;
+  border: 1px solid #54725c80; border-radius: 5px; padding: 3px 7px;
+  font: 10px/1.5 var(--mono); pointer-events: none;
+}
+.code {
+  position: relative; display: grid; grid-template-columns: 43px minmax(0, 1fr); overflow: hidden;
+  background: #131b16; color: #dcebe0; --lh: 20px; --py: 11px; --px: 12px;
+}
+.gutter, .highlight, .code textarea {
+  font: 12px/var(--lh) var(--mono); margin: 0; tab-size: 2;
+}
+.gutter { padding: var(--py) 0; color: #a1b4a5; background: #19231b; text-align: right; overflow: hidden; }
+.gutter span { height: var(--lh); display: block; padding-right: 9px; }
+.gutter .marked { background: #653325; color: #ffdbcd; font-weight: 700; }
+.code-body { position: relative; min-width: 0; }
+.highlight, .code textarea {
+  inset: 0; width: 100%; height: 100%; position: absolute;
+  padding: var(--py) var(--px); border: 0; white-space: pre; overflow: auto;
+}
+.highlight { pointer-events: none; scrollbar-width: none; }
+.highlight::-webkit-scrollbar { display: none; }
+.code textarea { resize: none; background: transparent; color: transparent; caret-color: #effff1; outline: none; }
+.code textarea::selection { color: transparent; background: #52986a60; }
+@media (forced-colors: active) {
+  .highlight { visibility: hidden; }
+  .code textarea, .code textarea::selection { color: CanvasText; caret-color: CanvasText; }
+}
+.tok-comment { color: #a0b2a3; }
+.tok-number { color: #f2bf78; }
+.tok-keyword { color: #a5e5b1; }
+.tok-type { color: #a7d5dc; }
+.tok-directive { color: #ffce92; }
+.foot {
+  min-height: 34px; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  padding: 8px 13px; border-top: 1px solid var(--line); font: 11px/1.4 var(--mono); color: var(--muted);
+}
+#status[data-level="error"] { color: #9a3f23; }
+.messages { padding: 8px 11px; margin: 0; border-top: 1px solid #e4bfa8; background: #fff1e7; }
+.messages li { list-style: none; margin: 2px 0; }
+.messages button { color: #752b17; background: transparent; border: none; padding: 3px 0; text-align: left; font: 11px/1.45 var(--mono); }
+.messages button:hover { text-decoration: underline; }
+.details { margin-top: 14px; display: grid; grid-template-columns: 1.15fr 1fr; gap: 14px; }
+.details .panelbar { border-bottom: 1px solid var(--line); }
+.passes { padding: 6px 13px 10px; }
+.pass {
+  min-height: 34px; display: grid; align-items: center; gap: 10px;
+  grid-template-columns: 107px minmax(25px, 1fr) 68px;
+}
+.pass label { display: flex; align-items: center; gap: 7px; font: 11px var(--mono); }
+input[type="checkbox"], input[type="range"] { accent-color: var(--green); }
+.pass input { margin: 0; }
+.track { height: 5px; background: #e9ede9; border-radius: 9px; overflow: hidden; }
+.fill { display: block; height: 100%; width: 0; background: var(--green); transition: width .16s ease-out; }
+.pass[data-pass="bloom"] .fill { background: #a76622; }
+.pass[data-pass="tonemap"] .fill { background: #526979; }
+.pass output { text-align: right; font: 11px var(--mono); }
+.settings { padding: 4px 13px 10px; }
+.control {
+  display: grid; grid-template-columns: minmax(84px, 128px) minmax(60px, 1fr) 40px;
+  gap: 9px; align-items: center; min-height: 31px;
+}
+.control label { font: 11px var(--mono); overflow-wrap: anywhere; }
+.control input[type="range"] { width: 100%; margin: 0; }
+.control input[type="checkbox"] { justify-self: start; }
+.control output { color: var(--muted); text-align: right; font: 11px var(--mono); }
+#shader-controls:not(:empty) { border-top: 1px solid var(--line); padding-top: 5px; margin-top: 4px; }
+#watch-error, noscript { color: #843b20; margin: 0 0 12px; }
+@media (prefers-reduced-motion: reduce) { .fill { transition: none; } }
+@media (max-width: 800px) {
+  .workspace, .details { grid-template-columns: 1fr; }
+  main { padding-top: 25px; }
+  .stage { height: clamp(280px, 50vw, 420px); }
+  .mast { gap: 12px; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="shell">
+    <div class="brand"><span class="mark" aria-hidden="true">/s</span> subpass <span class="version">v0.1.0</span></div>
+    <div id="connection" class="connection"><span class="dot" aria-hidden="true"></span><span id="connection-text">Static studio</span></div>
+  </div>
+</header>
+<main class="shell">
+  <div class="mast">
+    <div>
+      <h1>Shader studio</h1>
+      <p class="subtitle">Edit a shader and inspect the cost of each render pass.</p>
+    </div>
+    <div class="source">
+      <label for="source">Source</label>
+      <select id="source">
+        <option value="pbr_sphere">pbr_sphere</option>
+        <option value="sdf_lattice">sdf_lattice</option>
+        <option value="flow_field">flow_field</option>
+      </select>
+    </div>
+  </div>
+  <p id="watch-error" role="status" hidden></p>
+  <noscript>Enable JavaScript to run the shader studio.</noscript>
+  <div class="workspace">
+    <section class="panel" aria-labelledby="preview-title">
+      <div class="panelbar">
+        <h2 id="preview-title">Preview</h2>
+        <div class="player">
+          <button id="pause" class="button" type="button">Pause</button>
+          <button id="step" class="button" type="button" title="Advance the shader clock by one 60 Hz frame">Step</button>
+        </div>
+      </div>
+      <div class="stage" id="stage">
+        <canvas id="preview" aria-label="Animated shader preview">Shader preview requires canvas support.</canvas>
+        <span id="renderer" class="stage-label">Starting renderer</span>
+      </div>
+      <div class="foot"><span id="dimensions"></span><span id="frame-time">Frame interval pending</span></div>
+    </section>
+    <section class="panel" aria-labelledby="editor-title">
+      <div class="panelbar">
+        <h2 id="editor-title">Fragment shader</h2>
+        <button id="compile" class="button primary" type="button" title="Compile (Ctrl or Command + Enter)">Compile</button>
+      </div>
+      <div class="code">
+        <div class="gutter" id="gutter" aria-hidden="true"></div>
+        <div class="code-body">
+          <pre class="highlight" id="highlight" aria-hidden="true"></pre>
+          <textarea id="editor" aria-label="Shader source" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea>
+        </div>
+      </div>
+      <ul id="diagnostics" class="messages" aria-label="Shader diagnostics" hidden></ul>
+      <div class="foot">
+        <span id="status" role="status">Ready</span>
+        <span id="complexity"></span>
+      </div>
+    </section>
+  </div>
+  <div class="details">
+    <section class="panel" aria-labelledby="profile-title">
+      <div class="panelbar"><h2 id="profile-title">Pass timings</h2><span id="timing" class="metric">Pending</span></div>
+      <div class="passes">
+        <div class="pass" data-pass="geometry"><label><input type="checkbox" checked> geometry</label><span class="track" aria-hidden="true"><span class="fill"></span></span><output aria-live="off" aria-label="Geometry duration">n/a</output></div>
+        <div class="pass" data-pass="bloom"><label><input type="checkbox" checked> bloom</label><span class="track" aria-hidden="true"><span class="fill"></span></span><output aria-live="off" aria-label="Bloom duration">n/a</output></div>
+        <div class="pass" data-pass="tonemap"><label><input type="checkbox" checked> tonemap</label><span class="track" aria-hidden="true"><span class="fill"></span></span><output aria-live="off" aria-label="Tonemap duration">n/a</output></div>
+      </div>
+    </section>
+    <section class="panel" aria-labelledby="uniform-title">
+      <div class="panelbar"><h2 id="uniform-title">Uniforms</h2><span id="uniform-count" class="metric"></span></div>
+      <div class="settings"><div id="post-controls"></div><div id="shader-controls"></div></div>
+    </section>
+  </div>
+</main>
+<script type="module">
+import { analyzeShader } from '../src/analyzer.mjs';
+import { presets } from '../src/shaders.mjs';
+import { SubpassEngine, passNames } from '../src/profiler.mjs';
+
+const byId = id => document.getElementById(id);
+const editor = byId('editor');
+const gutter = byId('gutter');
+const highlight = byId('highlight');
+const diagnostics = byId('diagnostics');
+const source = byId('source');
+const stage = byId('stage');
+const engine = new SubpassEngine(byId('preview'));
+const drafts = new Map(Object.entries(presets));
+let watched = null;
+let language = 'glsl';
+let activeSource = source.value;
+let marked = [];
+let compileTimer;
+let lastUpdate = -Infinity;
+const passUI = new Map(passNames.map(name => {
+  const row = document.querySelector(`[data-pass="${name}"]`);
+  const toggle = row.querySelector('input');
+  toggle.addEventListener('change', () => {
+    engine.setPass(name, toggle.checked);
+    lastUpdate = -Infinity;
+  });
+  return [name, { fill: row.querySelector('.fill'), output: row.querySelector('output') }];
+}));
+
+function scrollEditor() {
+  highlight.scrollTop = editor.scrollTop;
+  highlight.scrollLeft = editor.scrollLeft;
+  gutter.scrollTop = editor.scrollTop;
+}
+
+const lexemes = /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|#[^\n]*|\b(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?[fhiu]?\b|\b(?:if|else|for|while|return|break|continue|discard|switch|case|default|uniform|precision|highp|mediump|lowp|layout|in|out|const|struct|var|let|fn|loop|override|alias|enable|true|false)\b|\b(?:void|float|int|uint|bool|[biu]?vec[234]|mat[234](?:x[234])?|[iu]?sampler\w*|[fiu]32|f16|array|texture_\w*)\b/g;
+function highlightEditor() {
+  const fragment = document.createDocumentFragment();
+  let cursor = 0;
+  for (const match of editor.value.matchAll(lexemes)) {
+    const word = match[0];
+    fragment.append(editor.value.slice(cursor, match.index));
+    const span = document.createElement('span');
+    span.className = word.startsWith('/') ? 'tok-comment' : word.startsWith('#') ? 'tok-directive' :
+      /^[\d.]/.test(word) ? 'tok-number' :
+      /^(?:void$|float$|int$|uint$|bool$|[biu]?vec|mat[234]|[iu]?sampler|[fiu]\d+|array$|texture_)/.test(word) ? 'tok-type' : 'tok-keyword';
+    span.textContent = word;
+    fragment.append(span);
+    cursor = match.index + word.length;
+  }
+  fragment.append(editor.value.slice(cursor), '\n');
+  highlight.replaceChildren(fragment);
+  const lines = editor.value.split('\n').length;
+  const numbers = document.createDocumentFragment();
+  for (let i = 1; i <= lines; i++) {
+    const number = document.createElement('span');
+    number.textContent = i;
+    if (marked.includes(i)) number.className = 'marked';
+    numbers.append(number);
+  }
+  gutter.replaceChildren(numbers);
+  scrollEditor();
+}
+
+function jump(line, column) {
+  if (!line) return;
+  const lines = editor.value.split('\n');
+  const start = lines.slice(0, line - 1).reduce((sum, text) => sum + text.length + 1, 0);
+  const end = start + (lines[line - 1]?.length ?? 0);
+  editor.focus();
+  editor.setSelectionRange(column ? Math.min(end, start + column - 1) : start, end);
+  editor.scrollTop = Math.max(0, (line - 3) * 20);
+  scrollEditor();
+}
+
+function showDiagnostics(items) {
+  marked = items.map(item => item.line).filter(Boolean);
+  highlightEditor();
+  diagnostics.replaceChildren();
+  diagnostics.hidden = items.length === 0;
+  for (const { line, column, message } of items) {
+    const li = document.createElement('li');
+    if (line) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = `Line ${line}${column ? `:${column}` : ''} · ${message}`;
+      button.addEventListener('click', () => jump(line, column));
+      li.append(button);
+    } else {
+      li.textContent = message;
+    }
+    diagnostics.append(li);
+  }
+}
+
+function control(container, id, label, value, options, update) {
+  const row = document.createElement('div');
+  row.className = 'control';
+  const title = document.createElement('label');
+  title.htmlFor = id;
+  title.textContent = label;
+  const input = document.createElement('input');
+  input.id = id;
+  const out = document.createElement('output');
+  out.setAttribute('for', id);
+  out.setAttribute('aria-live', 'off');
+  if (options.bool) {
+    input.type = 'checkbox';
+    input.checked = Boolean(value);
+    out.textContent = input.checked ? 'On' : 'Off';
+  } else {
+    input.type = 'range';
+    input.min = options.min;
+    input.max = options.max;
+    input.step = options.step;
+    input.value = value;
+    out.value = Number(input.value).toFixed(options.step < 1 ? 2 : 0);
+  }
+  input.addEventListener('input', () => {
+    const next = options.bool ? Number(input.checked) : Number(input.value);
+    out.value = options.bool ? (next ? 'On' : 'Off') : next.toFixed(options.step < 1 ? 2 : 0);
+    update(next);
+  });
+  row.append(title, input, out);
+  container.append(row);
+}
+
+for (const [name, label, min, max] of [
+  ['threshold', 'Bloom threshold', 0, 2], ['strength', 'Bloom strength', 0, 2], ['exposure', 'Exposure', 0, 3],
+]) {
+  control(byId('post-controls'), `post-${name}`, label, engine.post[name], { min, max, step: 0.01 },
+    value => engine.setPost(name, value));
+}
+
+function showUniforms() {
+  const container = byId('shader-controls');
+  container.replaceChildren();
+  for (const { name, kind, value } of engine.controls) {
+    const named = name === 'u_scale' || name === 'u_speed';
+    const min = Math.min(value, named || kind === 'uint' ? 0 : kind === 'int' ? -10 : -2);
+    const max = Math.max(value, named ? 3 : kind === 'float' ? 2 : 10);
+    control(container, `uniform-${name}`, name, value, { min, max, bool: kind === 'bool', step: kind === 'float' ? 0.01 : 1 },
+      next => engine.setUniform(name, next));
+  }
+  byId('uniform-count').textContent = `${engine.controls.length} shader · 3 post`;
+}
+
+function compileEditor() {
+  clearTimeout(compileTimer);
+  const result = analyzeShader(editor.value, { language });
+  const { branches, textureTaps, alu, score } = result.complexity;
+  const summary = byId('complexity');
+  summary.textContent = `Complexity ${score}`;
+  summary.title = `${branches} branches · ${textureTaps} texture operations · ${alu} ALU operations`;
+  let messages = result.diagnostics;
+  let status;
+  if (language === 'wgsl') {
+    status = messages.length ? 'WGSL check failed' : 'WGSL checked · static only';
+  } else {
+    const compiled = engine.setShader(editor.value);
+    if (compiled.unavailable) {
+      status = messages.length ? 'Static check failed' : 'GLSL checked · preview fallback';
+    } else if (compiled.ok) {
+      messages = compiled.diagnostics;
+      status = messages.length ? 'GLSL compiled with warnings' : 'GLSL compiled';
+    } else {
+      if (compiled.diagnostics.some(item => item.line)) messages = compiled.diagnostics;
+      else messages = [...messages, ...compiled.diagnostics];
+      status = 'GLSL compile failed';
+    }
+  }
+  showDiagnostics(messages);
+  byId('status').textContent = status;
+  byId('status').dataset.level = messages.some(item => item.severity === 'error') ? 'error' : 'ok';
+  showUniforms();
+  lastUpdate = -Infinity;
+}
+
+function selectShader(key) {
+  activeSource = key;
+  language = key === 'watch' ? watched.language : 'glsl';
+  byId('editor-title').textContent = language === 'wgsl' ? 'WGSL shader' : 'Fragment shader';
+  byId('compile').textContent = language === 'wgsl' ? 'Check' : 'Compile';
+  editor.value = drafts.get(key);
+  editor.scrollTop = editor.scrollLeft = 0;
+  compileEditor();
+}
+
+editor.addEventListener('input', () => {
+  drafts.set(activeSource, editor.value);
+  marked = [];
+  highlightEditor();
+  clearTimeout(compileTimer);
+  compileTimer = setTimeout(compileEditor, 180);
+});
+editor.addEventListener('scroll', scrollEditor);
+editor.addEventListener('keydown', event => {
+  if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+    event.preventDefault();
+    compileEditor();
+  }
+});
+source.addEventListener('change', () => selectShader(source.value));
+byId('compile').addEventListener('click', compileEditor);
+byId('pause').addEventListener('click', () => {
+  if (engine.paused) engine.resume();
+  else engine.pause();
+  byId('pause').textContent = engine.paused ? 'Resume' : 'Pause';
+  lastUpdate = -Infinity;
+});
+byId('step').addEventListener('click', () => {
+  engine.step();
+  byId('pause').textContent = 'Resume';
+  lastUpdate = -Infinity;
+});
+stage.addEventListener('pointermove', event => {
+  const rect = stage.getBoundingClientRect();
+  engine.setPointer((event.clientX - rect.left) / rect.width, 1 - (event.clientY - rect.top) / rect.height);
+});
+new ResizeObserver(() => engine.invalidate()).observe(stage);
+
+function showRenderer(mode, reason) {
+  const renderer = byId('renderer');
+  renderer.textContent = mode === 'webgl2' ? 'WebGL2' : mode === 'canvas2d' ? 'Canvas2D fallback' : 'Renderer unavailable';
+  renderer.title = reason;
+}
+engine.onStatus = (mode, reason) => {
+  showRenderer(mode, reason);
+  compileEditor();
+};
+showRenderer(engine.mode, engine.reason);
+
+engine.onSample = sample => {
+  const now = performance.now();
+  if (now - lastUpdate < 110 && !engine.paused) return;
+  lastUpdate = now;
+  const { times, timing, format, frameMs } = sample;
+  const durations = Object.values(times);
+  const total = durations.reduce((sum, value) => sum + value, 0);
+  const label = timing === 'gpu' ? 'GPU elapsed' : 'CPU submission';
+  byId('timing').textContent = durations.length ? `${label} · ${total.toFixed(3)} ms total` : 'No pass sample';
+  byId('dimensions').textContent = `${engine.surface.width} × ${engine.surface.height}${format ? ` · ${format}` : ''}`;
+  byId('frame-time').textContent = engine.paused ? `Paused · frame ${sample.frame}` :
+    frameMs === null ? 'Frame interval pending' : `${frameMs.toFixed(2)} ms frame interval`;
+  const sum = Math.max(0.001, total);
+  for (const [name, ui] of passUI) {
+    const time = times[name];
+    ui.fill.style.width = `${(time ?? 0) / sum * 100}%`;
+    ui.output.value = !engine.passes[name] ? 'Off' : time === undefined ? 'n/a' : `${time.toFixed(3)} ms`;
+  }
+};
+
+selectShader(source.value);
+if (document.documentElement.dataset.subpassMode === 'dev') {
+  const events = new EventSource('/events');
+  const connection = byId('connection');
+  const connectionText = byId('connection-text');
+  const watchError = byId('watch-error');
+  connectionText.textContent = 'Connecting';
+  events.addEventListener('open', () => {
+    connection.dataset.live = 'true';
+    connectionText.textContent = 'Live server';
+  });
+  events.addEventListener('error', () => {
+    connection.dataset.live = 'false';
+    connectionText.textContent = 'Reconnecting';
+  });
+  events.addEventListener('shader', event => {
+    const first = !watched;
+    watched = JSON.parse(event.data);
+    drafts.set('watch', watched.source);
+    watchError.hidden = true;
+    let option = source.querySelector('option[value="watch"]');
+    if (!option) {
+      option = new Option(watched.file, 'watch');
+      source.prepend(option);
+    }
+    if (first || activeSource === 'watch') {
+      source.value = 'watch';
+      selectShader('watch');
+    }
+  });
+  events.addEventListener('shader-error', event => {
+    watchError.textContent = JSON.parse(event.data).message;
+    watchError.hidden = false;
+  });
+}
+</script>
+</body>
+</html>
