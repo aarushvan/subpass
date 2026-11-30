@@ -1,6 +1,22 @@
 # subpass
 
+[![CI](https://github.com/aarushvan/subpass/actions/workflows/ci.yml/badge.svg)](https://github.com/aarushvan/subpass/actions/workflows/ci.yml)
+[![Live Studio](https://img.shields.io/badge/Live_Studio-GitHub_Pages-1f6b3a)](https://aarushvan.github.io/subpass/)
+
 A local shader studio, WebGL2 pass profiler, and static shader checker. Node 22 or newer is required for the CLI. The browser studio and CLI use no npm dependencies.
+
+**[Open the live shader studio](https://aarushvan.github.io/subpass/)**
+
+```mermaid
+flowchart LR
+    File["shader.glsl / shader.wgsl"] --> CLI["subpass CLI (Node 22, 0 deps)"]
+    CLI -->|"check --json"| Analyzer["Static GLSL / WGSL Analyzer"]
+    CLI -->|"dev (127.0.0.1 SSE)"| Studio["Browser Studio (web/index.html)"]
+    Studio --> G["geometry FBO (RGBA16F)"]
+    G --> B["bloom FBO (Karis + 2-pass blur)"]
+    B --> T["tonemap (ACES + sRGB)"]
+    T --> Timer["EXT_disjoint_timer_query_webgl2"]
+```
 
 ## Run
 
