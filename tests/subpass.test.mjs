@@ -72,6 +72,25 @@ test('GLSL validates version and entry point and skips literal disabled branches
   assert.deepEqual(analyzeShader(shader).diagnostics, []);
 });
 
+test('GLSL skips impossible branches after unknown conditions and handles compact directives', () => {
+  const source = `#version 300 es
+#if(UNKNOWN)
+uniform float potential;
+#elif(0)
+{
+#elif(1)
+void main() {}
+#elif OTHER
+{
+#else
+{
+#endif`;
+  const result = analyzeShader(source);
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(result.uniforms.map(({ name }) => name), ['potential']);
+  assert.equal(result.entryPoints[0].line, 7);
+});
+
 test('WGSL tracks stage metadata, nested template types and resource bindings', () => {
   const source = [
     '/* Outer /* nested */ comment */',
@@ -155,6 +174,30 @@ test('CLI check reports mixed-file JSON and uses a nonzero exit on errors', asyn
   await assert.rejects(run('check', invalid), { code: 1, stderr: /invalid\.glsl:3:\d+: error/ });
 });
 
+test('CLI reads stdin alongside files and accepts a language override', async t => {
+  const dir = await directory(t);
+  const file = join(dir, 'main.shader');
+  const wgsl = '@compute @workgroup_size(8) fn main() {}';
+  await writeFile(file, wgsl);
+  for (const [language, input] of [['wgsl', wgsl], ['glsl', starter]]) {
+    const args = ['check', '-', '--json'];
+    if (language === 'wgsl') args.push('--language=wgsl', file);
+    const check = run(...args);
+    check.child.stdin.end(input);
+    const reports = JSON.parse((await check).stdout);
+    assert.deepEqual(reports.map(report => report.file), language === 'wgsl' ? ['-', file] : ['-']);
+    for (const report of reports) {
+      assert.equal(report.language, language);
+      assert.deepEqual(report.diagnostics, []);
+    }
+  }
+  const invalid = run('check', '-', '--json');
+  invalid.child.stdin.end('#version 300 es\nvoid main() { float x = ; }');
+  await assert.rejects(invalid, error => error.code === 1 && JSON.parse(error.stdout)[0].diagnostics[0].line === 2);
+  await assert.rejects(run('check', '-', '-'), { code: 1, stderr: /stdin at most once/ });
+  await assert.rejects(run('check', '-', '--language=js'), { code: 1, stderr: /must be glsl or wgsl/ });
+});
+
 async function* sse(body) {
   const reader = body.getReader();
   const decoder = new TextDecoder();
@@ -170,7 +213,8 @@ async function* sse(body) {
         buffer = buffer.slice(end + 2);
         const event = frame.find(line => line.startsWith('event: '))?.slice(7);
         const data = frame.find(line => line.startsWith('data: '))?.slice(6);
-        if (event && data) yield { event, data: JSON.parse(data) };
+        const id = frame.find(line => line.startsWith('id: '))?.slice(4);
+        if (event && data) yield { event, id, data: JSON.parse(data) };
       }
     }
   } finally {
@@ -183,7 +227,6 @@ test('dev serves the studio and reloads in-place and atomic saves over loopback 
   { timeout: 15000 }, async t => {
     const dir = await directory(t);
     const shader = join(dir, 'watched.glsl');
-    await writeFile(shader, starter);
     const child = spawn(process.execPath, [cli, 'dev', shader, '--port', '0', '--no-open'],
       { stdio: ['ignore', 'pipe', 'pipe'] });
     const closed = once(child, 'close');
@@ -223,11 +266,21 @@ test('dev serves the studio and reloads in-place and atomic saves over loopback 
     assert.match(response.headers.get('content-type'), /^text\/event-stream/);
     const updates = sse(response.body);
     t.after(() => updates.return());
+    const missing = (await updates.next()).value;
+    assert.equal(missing.event, 'shader-error');
+    assert.match(missing.data.message, /ENOENT/);
+    await writeFile(shader, starter);
     const initial = (await updates.next()).value;
     assert.equal(initial.event, 'shader');
     assert.equal(initial.data.source, starter);
     assert.equal(initial.data.file, 'watched.glsl');
     assert.equal(initial.data.language, 'glsl');
+
+    const reconnected = await fetch(new URL('events', origin), {
+      signal, headers: { 'Last-Event-ID': initial.id },
+    });
+    const resumed = sse(reconnected.body);
+    t.after(() => resumed.return());
 
     const modified = starter.replace('9.0', '7.0');
     await writeFile(shader, modified);
@@ -235,6 +288,7 @@ test('dev serves the studio and reloads in-place and atomic saves over loopback 
     assert.equal(next.event, 'shader');
     assert.equal(next.data.source, modified);
     assert.ok(next.data.revision > initial.data.revision);
+    assert.deepEqual((await resumed.next()).value, next);
 
     const replaced = starter.replace('9.0', '3.0');
     const temp = join(dir, 'watched.glsl.tmp');
@@ -249,9 +303,29 @@ test('dev serves the studio and reloads in-place and atomic saves over loopback 
     const removed = (await updates.next()).value;
     assert.equal(removed.event, 'shader-error');
     assert.match(removed.data.message, /ENOENT/);
+    const late = await fetch(new URL('events', origin), { signal });
+    const snapshot = sse(late.body);
+    t.after(() => snapshot.return());
+    assert.deepEqual((await snapshot.next()).value, atomic);
+    assert.deepEqual((await snapshot.next()).value, removed);
+
+    const missed = await fetch(new URL('events', origin), {
+      signal, headers: { 'Last-Event-ID': atomic.id },
+    });
+    const missedUpdates = sse(missed.body);
+    t.after(() => missedUpdates.return());
+    assert.deepEqual((await missedUpdates.next()).value, removed);
+
+    const caughtUp = await fetch(new URL('events', origin), {
+      signal, headers: { 'Last-Event-ID': removed.id },
+    });
+    const caughtUpUpdates = sse(caughtUp.body);
+    t.after(() => caughtUpUpdates.return());
+
     await writeFile(shader, replaced);
     const restored = (await updates.next()).value;
     assert.equal(restored.event, 'shader');
     assert.equal(restored.data.source, replaced);
     assert.ok(restored.data.revision > removed.data.revision);
+    assert.deepEqual((await caughtUpUpdates.next()).value, restored);
   });

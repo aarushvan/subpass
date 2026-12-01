@@ -36,12 +36,13 @@ subpass dev                             # Built-in presets
 subpass dev shader.glsl --port 4173      # Live file reload
 subpass dev shader.wgsl --no-open        # WGSL editor and static diagnostics
 subpass check shader.glsl kernel.wgsl --json
+cat kernel.wgsl | subpass check - --language wgsl --json
 subpass version
 ```
 
-The server binds to `127.0.0.1` and opens the browser unless you pass `--no-open` or set `SUBPASS_NO_OPEN=1`. Pass `--port 0` for an ephemeral port. Save a watched file to update the browser over SSE. The watcher debounces filesystem events for 18 ms and follows atomic replacements. If filesystem event watching fails, it falls back to polling every 180 ms. The server emits a diagnostic when the file goes missing and reloads when it reappears. A watched-file save replaces that file's browser draft. Editor changes compile after a short delay and stay in the browser. Use **Compile** or Ctrl/Command+Enter to apply edits immediately.
+The server binds to `127.0.0.1` and opens the browser unless you pass `--no-open` or set `SUBPASS_NO_OPEN=1`. Pass `--port 0` for an ephemeral port. Save a watched file to update the browser over SSE. The watcher debounces filesystem events for 18 ms and follows atomic replacements. If filesystem event watching fails, it falls back to polling every 180 ms. You can start watching before the file exists. The server reports a missing file and reloads when it appears. A watched-file save replaces that file's browser draft. Reconnecting to the same file revision preserves browser edits. Editor changes compile after a short delay and stay in the browser. Use **Compile** or Ctrl/Command+Enter to apply edits immediately.
 
-`check` accepts GLSL ES 3.00 and selects WGSL for files ending in `.wgsl` (case-insensitive). It returns exit code 1 for reported errors. JSON output is an array of per-file reports. Locations are one-based. The checks cover structural syntax, delimiters, and entry points. GLSL macros and implementation-dependent preprocessor branches can require a real driver compile. The analyzer does not resolve symbols, infer types, validate shader resources, or run the driver in CI. The reported complexity score is `4 × branches + 8 × texture operations + ALU operations`. Counts are lexical estimates and do not include dynamic loop iterations, function expansion, or hardware instruction costs.
+`check` accepts GLSL ES 3.00 and selects WGSL for files ending in `.wgsl` (case-insensitive). Use `-` once to read standard input. Use `--language glsl|wgsl` to override detection for all inputs in the command. Standard input defaults to GLSL. The command returns exit code 1 for reported errors. JSON output is an array of per-file reports. Locations are one-based. The checks cover structural syntax, delimiters, and entry points. GLSL macros and implementation-dependent preprocessor branches can require a real driver compile. The analyzer does not resolve symbols, infer types, validate shader resources, or run the driver in CI. The reported complexity score is `4 × branches + 8 × texture operations + ALU operations`. Counts are lexical estimates and do not include dynamic loop iterations, function expansion, or hardware instruction costs.
 
 ## Rendering and timing
 
@@ -70,6 +71,6 @@ Publish the source tree as a static site and open `/web/` within its public base
 
 ## Tests and licensing
 
-`node --test` runs analyzer, CLI, compiler-log, and live loopback HTTP/SSE tests. The live test covers file changes, atomic saves, and removing and restoring a watched file. CI requires loopback support.
+`node --test` runs analyzer, CLI, compiler-log, and live loopback HTTP/SSE tests. The live test covers reconnects, first saves, in-place and atomic saves, and removing and restoring a watched file. CI requires loopback support.
 
 Licensed under either the [MIT License](LICENSE-MIT) or the [Apache License, Version 2.0](LICENSE-APACHE), at your option.

@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { unwatchFile, watch, watchFile } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { basename, dirname, resolve } from 'node:path';
+import { text } from 'node:stream/consumers';
 import { setTimeout as delay } from 'node:timers/promises';
 import { analyzeShader, shaderLanguage } from '../src/analyzer.mjs';
 import { starter } from '../src/shaders.mjs';
@@ -12,7 +14,7 @@ const version = '0.1.0';
 const host = '127.0.0.1';
 const usage = `subpass v${version}
   subpass dev [shader.glsl] [--port 4173] [--no-open]
-  subpass check <file...> [--json]
+  subpass check <file...|-> [--language glsl|wgsl] [--json]
   subpass init <name.glsl>
   subpass version`;
 const assets = new Map([
@@ -28,7 +30,7 @@ function parse(args, flags) {
   let literal = false;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
-    if (literal || !arg.startsWith('-')) {
+    if (literal || arg === '-' || !arg.startsWith('-')) {
       files.push(arg);
       continue;
     }
@@ -52,14 +54,17 @@ function parse(args, flags) {
 }
 
 async function check(args) {
-  const { files, options } = parse(args, { '--json': false });
-  if (!files.length) throw new Error('Usage: subpass check <file...> [--json]');
+  const { files, options } = parse(args, { '--json': false, '--language': true });
+  const override = options['--language'];
+  if (override && !['glsl', 'wgsl'].includes(override)) throw new Error('--language must be glsl or wgsl');
+  if (files.filter(file => file === '-').length > 1) throw new Error('Read stdin at most once');
+  if (!files.length) throw new Error('Usage: subpass check <file...|-> [--language glsl|wgsl] [--json]');
   const results = [];
   for (const file of files) {
-    const language = shaderLanguage(file);
+    const language = override ?? shaderLanguage(file);
     let source;
     try {
-      source = await readFile(file, 'utf8');
+      source = file === '-' ? await text(process.stdin) : await readFile(file, 'utf8');
     } catch (error) {
       results.push({
         file, language, diagnostics: [{ severity: 'error', line: 1, column: 1, message: error.message }],
@@ -103,8 +108,8 @@ function openBrowser(url) {
   child.unref();
 }
 
-function event(type, payload, revision) {
-  return `id: ${revision}\nevent: ${type}\ndata: ${JSON.stringify(payload)}\n\n`;
+function event(type, payload, id) {
+  return `id: ${id}\nevent: ${type}\ndata: ${JSON.stringify(payload)}\n\n`;
 }
 
 async function dev(args) {
@@ -117,6 +122,7 @@ async function dev(args) {
   const name = path && basename(path);
   const language = name && shaderLanguage(name);
   const clients = new Set();
+  const stream = randomUUID();
   let revision = 0;
   let lastSource;
   let lastError;
@@ -137,14 +143,15 @@ async function dev(args) {
 
   function publish(type, data) {
     revision++;
-    const frame = event(type, { ...data, revision }, revision);
+    const id = `${stream}:${revision}`;
+    const snapshot = { revision, frame: event(type, { ...data, revision }, id) };
     if (type === 'shader') {
-      currentShader = frame;
+      currentShader = snapshot;
       currentError = undefined;
     } else {
-      currentError = frame;
+      currentError = snapshot;
     }
-    for (const client of clients) send(client, frame);
+    for (const client of clients) send(client, snapshot.frame);
   }
 
   async function refresh() {
@@ -201,8 +208,6 @@ async function dev(args) {
   }
 
   if (path) {
-    lastSource = await readFile(path, 'utf8');
-    publish('shader', { file: name, language, source: lastSource });
     // Watching the parent keeps the subscription intact across editor atomic saves.
     try {
       watcher = watch(dirname(path), (_kind, changed) => {
@@ -236,8 +241,11 @@ async function dev(args) {
       clients.add(res);
       res.on('close', () => clients.delete(res));
       send(res, 'retry: 1000\n: connected\n\n');
-      if (currentShader) send(res, currentShader);
-      if (currentError) send(res, currentError);
+      const lastId = req.headers['last-event-id'];
+      const cursor = lastId?.startsWith(`${stream}:`) ? Number(lastId.slice(stream.length + 1)) : 0;
+      const since = Number.isSafeInteger(cursor) && cursor <= revision ? cursor : 0;
+      if (currentShader?.revision > since) send(res, currentShader.frame);
+      if (currentError?.revision > since) send(res, currentError.frame);
       return;
     }
     if (pathname === '/events') {

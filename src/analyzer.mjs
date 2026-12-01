@@ -140,21 +140,19 @@ function glslDirectives(directives, first, report) {
   let active = true;
   for (const token of directives) {
     if (!active) inactive.push([start, token.start]);
-    const [name, ...args] = token.text.split(/\s+/);
-    const condition = args.join(' ').replace(/[()\s]/g, '');
+    const [, name, args] = /^(\w+)(.*)$/s.exec(token.text) ?? [];
+    const condition = args?.replace(/[()\s]/g, '');
     if (['if', 'ifdef', 'ifndef'].includes(name)) {
-      const known = name === 'if' && /^[01]$/.test(condition);
-      stack.push({ token, parent: active, known, taken: known && condition === '1', elseSeen: false });
-      active = active && (!known || condition === '1');
+      stack.push({ token, parent: active, exhausted: name === 'if' && condition === '1', elseSeen: false });
+      active = active && !(name === 'if' && condition === '0');
     } else if (name === 'else' || name === 'elif') {
       const branch = stack.at(-1);
       if (!branch || branch.elseSeen) {
         report(token, `Unexpected #${name}`);
       } else {
         branch.elseSeen = name === 'else';
-        active = branch.parent && (!branch.known || (!branch.taken && condition !== '0'));
-        if (branch.known && active && (name === 'else' || condition === '1')) branch.taken = true;
-        if (name === 'elif' && !/^[01]$/.test(condition)) branch.known = false;
+        active = branch.parent && !branch.exhausted && (branch.elseSeen || condition !== '0');
+        branch.exhausted ||= branch.elseSeen || condition === '1';
       }
     } else if (name === 'endif') {
       const branch = stack.pop();
