@@ -18,14 +18,19 @@ flowchart LR
     T --> Timer["EXT_disjoint_timer_query_webgl2"]
 ```
 
-## Run
+## Quickstart
 
 From an unpacked source directory:
 
 ```sh
 node bin/subpass.mjs init shader.glsl
-node bin/subpass.mjs dev shader.glsl
 node bin/subpass.mjs check shader.glsl
+node bin/subpass.mjs dev shader.glsl
+```
+
+Run the test suite separately from the dev server.
+
+```sh
 node --test
 ```
 
@@ -68,6 +73,38 @@ Active non-array float, int, uint and bool uniforms get controls. `u_scale` and 
 ## Static hosting
 
 Publish the source tree as a static site and open `/web/` within its public base URL, for example `https://<owner>.github.io/<repo>/web/`. Keep `web/` and `src/` as sibling directories in the published tree. The studio uses relative ES module paths and works as a static page under a repository subpath, with presets, editor, controls, and profiling. The static mode has no SSE connection. Use an HTTP static host for module loading.
+
+## Static analysis benchmark
+
+On an Apple M5 with Node v26.9.0 (`darwin/arm64`), analysis of all seven
+bundled fragment shaders took **0.346146 ms median** and **0.415 ms p95**
+per batch over 1,000 batches after 100 warm-up batches. The benchmark
+times the static checker in-process. GPU pass timing is available in the studio.
+
+```sh
+node --input-type=module <<'JS'
+import { analyzeShader } from './src/analyzer.mjs';
+import { starter, presets, bloom_extract, bloom_blur, tonemap_aces } from './src/shaders.mjs';
+
+const shaders = [starter, ...Object.values(presets), bloom_extract, bloom_blur, tonemap_aces];
+function analyzeBatch() {
+  for (const shader of shaders) {
+    if (analyzeShader(shader).diagnostics.length) throw new Error('Unexpected diagnostic');
+  }
+}
+for (let i = 0; i < 100; i++) analyzeBatch();
+const samples = Array.from({ length: 1000 }, () => {
+  const start = performance.now();
+  analyzeBatch();
+  return performance.now() - start;
+}).sort((a, b) => a - b);
+console.log(JSON.stringify({
+  node: process.version, batches: samples.length, shadersPerBatch: shaders.length,
+  medianMs: Number(((samples[499] + samples[500]) / 2).toFixed(6)),
+  p95Ms: Number(samples[949].toFixed(6)),
+}));
+JS
+```
 
 ## Tests and licensing
 

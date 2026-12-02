@@ -91,6 +91,16 @@ void main() {}
   assert.equal(result.entryPoints[0].line, 7);
 });
 
+test('shader diagnostics preserve locations across BOM and newline styles', () => {
+  const lines = ['#version 300 es', 'void main() {', '  float n = ;', '}'];
+  const expected = analyzeShader(lines.join('\n')).diagnostics;
+  assert.ok(expected.some(diagnostic => diagnostic.line === 3 && diagnostic.column === 13));
+  for (const newline of ['\r\n', '\r']) {
+    const result = analyzeShader('\uFEFF' + lines.join(newline));
+    assert.deepEqual(result.diagnostics, expected);
+  }
+});
+
 test('WGSL tracks stage metadata, nested template types and resource bindings', () => {
   const source = [
     '/* Outer /* nested */ comment */',
